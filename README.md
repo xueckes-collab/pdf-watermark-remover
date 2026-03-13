@@ -14,11 +14,9 @@
 
 ### 在线使用
 
-直接用浏览器打开 `index.html` 文件即可使用，无需安装任何依赖。
+访问 [https://xueckes-collab.github.io/pdf-watermark-remover/](https://xueckes-collab.github.io/pdf-watermark-remover/) 即可在线使用，支持中文和英文界面，根据浏览器语言自动切换。
 
-### GitHub Pages 部署
-
-Fork 本项目后，在仓库设置中启用 GitHub Pages（选择 `main` 分支），即可通过 `https://<你的用户名>.github.io/pdf-watermark-remover/` 访问。
+也可以直接用浏览器打开 `index.html` 文件本地使用，无需安装任何依赖。
 
 ## 技术栈
 
