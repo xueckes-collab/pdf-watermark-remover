@@ -1,0 +1,705 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>PDF 水印去除工具</title>
+<link href="https://fonts.googleapis.com/css2?family=Noto+Sans+SC:wght@300;400;500;600;700&family=JetBrains+Mono:wght@400;500&display=swap" rel="stylesheet">
+<style>
+*, *::before, *::after { margin: 0; padding: 0; box-sizing: border-box; }
+
+:root {
+  --bg: #0a0a0f;
+  --surface: #12121a;
+  --surface-2: #1a1a26;
+  --surface-3: #22222f;
+  --border: #2a2a3a;
+  --border-active: #4f46e5;
+  --text: #e8e8f0;
+  --text-dim: #8888a0;
+  --text-muted: #55556a;
+  --accent: #6366f1;
+  --accent-light: #818cf8;
+  --accent-glow: rgba(99, 102, 241, 0.15);
+  --success: #22c55e;
+  --success-glow: rgba(34, 197, 94, 0.15);
+  --warn: #f59e0b;
+  --danger: #ef4444;
+  --radius: 12px;
+  --radius-lg: 20px;
+}
+
+body {
+  font-family: 'Noto Sans SC', system-ui, sans-serif;
+  background: var(--bg);
+  color: var(--text);
+  min-height: 100vh;
+  overflow-x: hidden;
+}
+
+.noise {
+  position: fixed; inset: 0; z-index: 0; pointer-events: none; opacity: 0.03;
+  background-image: url("data:image/svg+xml,%3Csvg viewBox='0 0 256 256' xmlns='http://www.w3.org/2000/svg'%3E%3Cfilter id='n'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='0.9' numOctaves='4' stitchTiles='stitch'/%3E%3C/filter%3E%3Crect width='100%25' height='100%25' filter='url(%23n)'/%3E%3C/svg%3E");
+}
+
+.glow-orb {
+  position: fixed; border-radius: 50%; filter: blur(100px); pointer-events: none; z-index: 0;
+}
+.glow-orb-1 { width: 600px; height: 600px; top: -200px; right: -100px; background: rgba(99, 102, 241, 0.06); }
+.glow-orb-2 { width: 500px; height: 500px; bottom: -150px; left: -100px; background: rgba(139, 92, 246, 0.04); }
+
+.container {
+  position: relative; z-index: 1;
+  max-width: 780px; margin: 0 auto; padding: 60px 24px 80px;
+}
+
+header {
+  text-align: center; margin-bottom: 48px;
+}
+header .icon {
+  width: 64px; height: 64px; border-radius: 18px;
+  background: linear-gradient(135deg, var(--accent), #8b5cf6);
+  display: inline-flex; align-items: center; justify-content: center;
+  margin-bottom: 20px; box-shadow: 0 8px 32px rgba(99, 102, 241, 0.25);
+}
+header .icon svg { width: 32px; height: 32px; stroke: #fff; fill: none; stroke-width: 1.8; stroke-linecap: round; stroke-linejoin: round; }
+header h1 { font-size: 28px; font-weight: 700; letter-spacing: -0.5px; margin-bottom: 8px; }
+header p { color: var(--text-dim); font-size: 15px; line-height: 1.6; }
+
+/* Drop Zone */
+.drop-zone {
+  position: relative; border: 2px dashed var(--border); border-radius: var(--radius-lg);
+  padding: 56px 32px; text-align: center; cursor: pointer;
+  transition: all 0.3s cubic-bezier(0.4, 0, 0.2, 1);
+  background: var(--surface);
+}
+.drop-zone:hover, .drop-zone.drag-over {
+  border-color: var(--accent); background: var(--accent-glow);
+}
+.drop-zone.drag-over { transform: scale(1.01); }
+.drop-zone input[type="file"] { display: none; }
+.drop-zone .dz-icon {
+  width: 56px; height: 56px; border-radius: 16px; margin: 0 auto 16px;
+  background: var(--surface-3); display: flex; align-items: center; justify-content: center;
+  transition: background 0.3s;
+}
+.drop-zone:hover .dz-icon { background: rgba(99, 102, 241, 0.15); }
+.drop-zone .dz-icon svg { width: 26px; height: 26px; stroke: var(--accent-light); fill: none; stroke-width: 1.8; stroke-linecap: round; stroke-linejoin: round; }
+.drop-zone .dz-title { font-size: 16px; font-weight: 500; margin-bottom: 6px; }
+.drop-zone .dz-subtitle { font-size: 13px; color: var(--text-muted); }
+.drop-zone .dz-subtitle span { color: var(--accent-light); text-decoration: underline; cursor: pointer; }
+
+/* Settings Panel */
+.settings-panel {
+  margin-top: 20px; background: var(--surface); border: 1px solid var(--border);
+  border-radius: var(--radius); padding: 20px 24px; display: none;
+}
+.settings-panel.visible { display: block; }
+.settings-panel h3 {
+  font-size: 13px; font-weight: 600; text-transform: uppercase;
+  letter-spacing: 0.8px; color: var(--text-dim); margin-bottom: 16px;
+}
+.setting-row {
+  display: flex; align-items: center; justify-content: space-between;
+  padding: 8px 0;
+}
+.setting-row label { font-size: 14px; color: var(--text); }
+.setting-row .hint { font-size: 12px; color: var(--text-muted); margin-top: 2px; }
+.setting-row input[type="range"] {
+  width: 140px; accent-color: var(--accent);
+}
+.setting-row .range-val {
+  font-family: 'JetBrains Mono', monospace; font-size: 13px;
+  color: var(--accent-light); min-width: 36px; text-align: right;
+}
+
+/* File Info */
+.file-info {
+  display: none; margin-top: 20px; background: var(--surface);
+  border: 1px solid var(--border); border-radius: var(--radius);
+  padding: 16px 20px;
+}
+.file-info.visible { display: flex; align-items: center; gap: 14px; }
+.file-info .fi-icon {
+  width: 42px; height: 42px; border-radius: 10px; flex-shrink: 0;
+  background: linear-gradient(135deg, #ef4444, #dc2626);
+  display: flex; align-items: center; justify-content: center;
+  font-family: 'JetBrains Mono', monospace; font-size: 11px;
+  font-weight: 700; color: #fff; letter-spacing: 0.5px;
+}
+.file-info .fi-details { flex: 1; min-width: 0; }
+.file-info .fi-name { font-size: 14px; font-weight: 500; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.file-info .fi-size { font-size: 12px; color: var(--text-muted); margin-top: 2px; }
+.file-info .fi-remove {
+  width: 32px; height: 32px; border-radius: 8px; border: none; cursor: pointer;
+  background: transparent; color: var(--text-muted); display: flex;
+  align-items: center; justify-content: center; transition: all 0.2s;
+}
+.file-info .fi-remove:hover { background: rgba(239, 68, 68, 0.1); color: var(--danger); }
+
+/* Process Button */
+.process-btn {
+  display: none; margin-top: 20px; width: 100%; padding: 16px;
+  border: none; border-radius: var(--radius); font-size: 15px; font-weight: 600;
+  font-family: inherit; cursor: pointer; transition: all 0.3s;
+  background: linear-gradient(135deg, var(--accent), #8b5cf6);
+  color: #fff; letter-spacing: 0.3px;
+  box-shadow: 0 4px 20px rgba(99, 102, 241, 0.3);
+}
+.process-btn.visible { display: block; }
+.process-btn:hover { transform: translateY(-1px); box-shadow: 0 6px 28px rgba(99, 102, 241, 0.4); }
+.process-btn:active { transform: translateY(0); }
+.process-btn:disabled { opacity: 0.5; cursor: not-allowed; transform: none; box-shadow: none; }
+
+/* Progress */
+.progress-section {
+  display: none; margin-top: 24px; background: var(--surface);
+  border: 1px solid var(--border); border-radius: var(--radius); padding: 24px;
+}
+.progress-section.visible { display: block; }
+.progress-header { display: flex; justify-content: space-between; align-items: center; margin-bottom: 12px; }
+.progress-header .label { font-size: 14px; font-weight: 500; }
+.progress-header .pct { font-family: 'JetBrains Mono', monospace; font-size: 13px; color: var(--accent-light); }
+.progress-bar { height: 6px; background: var(--surface-3); border-radius: 3px; overflow: hidden; }
+.progress-bar .fill {
+  height: 100%; width: 0%; border-radius: 3px;
+  background: linear-gradient(90deg, var(--accent), #8b5cf6);
+  transition: width 0.4s cubic-bezier(0.4, 0, 0.2, 1);
+}
+.progress-log {
+  margin-top: 16px; max-height: 160px; overflow-y: auto;
+  font-family: 'JetBrains Mono', monospace; font-size: 12px;
+  line-height: 1.8; color: var(--text-dim);
+  padding: 12px; background: var(--bg); border-radius: 8px;
+}
+.progress-log::-webkit-scrollbar { width: 4px; }
+.progress-log::-webkit-scrollbar-thumb { background: var(--border); border-radius: 2px; }
+.progress-log .log-success { color: var(--success); }
+.progress-log .log-warn { color: var(--warn); }
+.progress-log .log-info { color: var(--accent-light); }
+
+/* Result */
+.result-section {
+  display: none; margin-top: 24px; background: var(--surface);
+  border: 1px solid var(--border); border-radius: var(--radius); padding: 24px;
+  text-align: center;
+}
+.result-section.visible { display: block; }
+.result-section.success { border-color: rgba(34, 197, 94, 0.3); }
+.result-section.fail { border-color: rgba(239, 68, 68, 0.3); }
+.result-icon {
+  width: 56px; height: 56px; border-radius: 50%; margin: 0 auto 16px;
+  display: flex; align-items: center; justify-content: center;
+}
+.result-section.success .result-icon { background: var(--success-glow); }
+.result-section.success .result-icon svg { stroke: var(--success); }
+.result-section.fail .result-icon { background: rgba(239, 68, 68, 0.12); }
+.result-section.fail .result-icon svg { stroke: var(--danger); }
+.result-title { font-size: 18px; font-weight: 600; margin-bottom: 6px; }
+.result-desc { font-size: 13px; color: var(--text-dim); line-height: 1.6; margin-bottom: 20px; }
+
+.result-stats {
+  display: flex; gap: 12px; justify-content: center; margin-bottom: 24px; flex-wrap: wrap;
+}
+.stat-card {
+  background: var(--surface-2); border-radius: 10px; padding: 12px 20px; min-width: 120px;
+}
+.stat-card .stat-val {
+  font-family: 'JetBrains Mono', monospace; font-size: 18px;
+  font-weight: 600; color: var(--accent-light);
+}
+.stat-card .stat-label { font-size: 11px; color: var(--text-muted); margin-top: 2px; }
+
+.download-btn {
+  display: inline-flex; align-items: center; gap: 8px;
+  padding: 14px 32px; border: none; border-radius: var(--radius);
+  font-size: 15px; font-weight: 600; font-family: inherit; cursor: pointer;
+  background: linear-gradient(135deg, var(--success), #16a34a);
+  color: #fff; transition: all 0.3s;
+  box-shadow: 0 4px 20px rgba(34, 197, 94, 0.3);
+}
+.download-btn:hover { transform: translateY(-1px); box-shadow: 0 6px 28px rgba(34, 197, 94, 0.4); }
+.download-btn svg { width: 18px; height: 18px; stroke: currentColor; fill: none; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; }
+
+.reset-btn {
+  display: inline-block; margin-top: 12px; padding: 8px 20px;
+  background: none; border: 1px solid var(--border); border-radius: 8px;
+  color: var(--text-dim); font-size: 13px; font-family: inherit;
+  cursor: pointer; transition: all 0.2s;
+}
+.reset-btn:hover { border-color: var(--text-dim); color: var(--text); }
+
+footer {
+  text-align: center; margin-top: 60px; padding-top: 24px;
+  border-top: 1px solid var(--border);
+}
+footer p { font-size: 12px; color: var(--text-muted); line-height: 1.8; }
+
+@keyframes fadeIn { from { opacity: 0; transform: translateY(8px); } to { opacity: 1; transform: translateY(0); } }
+.fade-in { animation: fadeIn 0.4s ease-out; }
+
+@keyframes pulse { 0%, 100% { opacity: 1; } 50% { opacity: 0.6; } }
+.pulsing { animation: pulse 1.5s ease-in-out infinite; }
+</style>
+</head>
+<body>
+
+<div class="noise"></div>
+<div class="glow-orb glow-orb-1"></div>
+<div class="glow-orb glow-orb-2"></div>
+
+<div class="container">
+  <header>
+    <div class="icon">
+      <svg viewBox="0 0 24 24"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><polyline points="14 2 14 8 20 8"/><line x1="4" y1="12" x2="10" y2="12" opacity="0.5"/><line x1="4" y1="15" x2="8" y2="15" opacity="0.5"/><path d="M9 18l2 2 4-4" stroke-width="2"/></svg>
+    </div>
+    <h1>PDF 水印去除工具</h1>
+    <p>智能检测并移除 PDF 文件中的图片水印，全程在浏览器本地处理，文件不会上传到任何服务器</p>
+  </header>
+
+  <div class="drop-zone" id="dropZone">
+    <div class="dz-icon">
+      <svg viewBox="0 0 24 24"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="17 8 12 3 7 8"/><line x1="12" y1="3" x2="12" y2="15"/></svg>
+    </div>
+    <div class="dz-title">拖拽 PDF 文件到这里</div>
+    <div class="dz-subtitle">或者 <span id="browseBtn">点击选择文件</span></div>
+    <input type="file" id="fileInput" accept=".pdf,application/pdf">
+  </div>
+
+  <div class="settings-panel" id="settingsPanel">
+    <h3>检测设置</h3>
+    <div class="setting-row">
+      <div>
+        <label>页面覆盖率阈值</label>
+        <div class="hint">图片出现在多少比例的页面上才判定为水印</div>
+      </div>
+      <div style="display:flex;align-items:center;gap:10px">
+        <input type="range" id="coverageThreshold" min="20" max="100" value="40" step="5">
+        <span class="range-val" id="coverageVal">40%</span>
+      </div>
+    </div>
+  </div>
+
+  <div class="file-info" id="fileInfo">
+    <div class="fi-icon">PDF</div>
+    <div class="fi-details">
+      <div class="fi-name" id="fileName"></div>
+      <div class="fi-size" id="fileSize"></div>
+    </div>
+    <button class="fi-remove" id="removeFile" title="移除文件">
+      <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><line x1="18" y1="6" x2="6" y2="18"/><line x1="6" y1="6" x2="18" y2="18"/></svg>
+    </button>
+  </div>
+
+  <button class="process-btn" id="processBtn">开始去除水印</button>
+
+  <div class="progress-section" id="progressSection">
+    <div class="progress-header">
+      <span class="label pulsing" id="progressLabel">正在分析 PDF 结构...</span>
+      <span class="pct" id="progressPct">0%</span>
+    </div>
+    <div class="progress-bar"><div class="fill" id="progressFill"></div></div>
+    <div class="progress-log" id="progressLog"></div>
+  </div>
+
+  <div class="result-section" id="resultSection">
+    <div class="result-icon" id="resultIcon"></div>
+    <div class="result-title" id="resultTitle"></div>
+    <div class="result-desc" id="resultDesc"></div>
+    <div class="result-stats" id="resultStats"></div>
+    <div id="resultActions"></div>
+  </div>
+
+  <footer>
+    <p>所有处理均在浏览器本地完成 &middot; 基于 pdf-lib 构建 &middot; 您的文件不会离开本设备</p>
+  </footer>
+</div>
+
+<script src="https://unpkg.com/pdf-lib@1.17.1/dist/pdf-lib.min.js"></script>
+<script>
+(function() {
+  'use strict';
+
+  const { PDFDocument, PDFName, PDFDict, PDFStream, PDFRef, PDFArray, decodePDFRawStream } = PDFLib;
+
+  const $ = id => document.getElementById(id);
+
+  const dropZone = $('dropZone');
+  const fileInput = $('fileInput');
+  const fileInfo = $('fileInfo');
+  const fileName = $('fileName');
+  const fileSize = $('fileSize');
+  const processBtn = $('processBtn');
+  const settingsPanel = $('settingsPanel');
+  const progressSection = $('progressSection');
+  const progressLabel = $('progressLabel');
+  const progressPct = $('progressPct');
+  const progressFill = $('progressFill');
+  const progressLog = $('progressLog');
+  const resultSection = $('resultSection');
+  const coverageThreshold = $('coverageThreshold');
+  const coverageVal = $('coverageVal');
+
+  let currentFile = null;
+  let resultBlob = null;
+
+  coverageThreshold.addEventListener('input', () => {
+    coverageVal.textContent = coverageThreshold.value + '%';
+  });
+
+  function formatBytes(bytes) {
+    if (bytes < 1024) return bytes + ' B';
+    if (bytes < 1048576) return (bytes / 1024).toFixed(1) + ' KB';
+    return (bytes / 1048576).toFixed(2) + ' MB';
+  }
+
+  // Drag & Drop
+  ['dragenter', 'dragover'].forEach(evt => {
+    dropZone.addEventListener(evt, e => { e.preventDefault(); e.stopPropagation(); dropZone.classList.add('drag-over'); });
+  });
+  ['dragleave', 'drop'].forEach(evt => {
+    dropZone.addEventListener(evt, e => { e.preventDefault(); e.stopPropagation(); dropZone.classList.remove('drag-over'); });
+  });
+  dropZone.addEventListener('drop', e => {
+    const files = e.dataTransfer.files;
+    if (files.length > 0 && files[0].type === 'application/pdf') handleFile(files[0]);
+    else if (files.length > 0 && files[0].name.toLowerCase().endsWith('.pdf')) handleFile(files[0]);
+    else alert('请选择 PDF 文件');
+  });
+  dropZone.addEventListener('click', () => fileInput.click());
+  fileInput.addEventListener('change', () => { if (fileInput.files.length > 0) handleFile(fileInput.files[0]); });
+  $('removeFile').addEventListener('click', e => { e.stopPropagation(); resetAll(); });
+
+  function handleFile(file) {
+    currentFile = file;
+    fileName.textContent = file.name;
+    fileSize.textContent = formatBytes(file.size) + ' · ' + new Date().toLocaleTimeString();
+    fileInfo.classList.add('visible');
+    settingsPanel.classList.add('visible');
+    processBtn.classList.add('visible');
+    resultSection.classList.remove('visible');
+    progressSection.classList.remove('visible');
+    dropZone.style.display = 'none';
+  }
+
+  function resetAll() {
+    currentFile = null;
+    resultBlob = null;
+    fileInput.value = '';
+    fileInfo.classList.remove('visible');
+    settingsPanel.classList.remove('visible');
+    processBtn.classList.remove('visible');
+    resultSection.classList.remove('visible');
+    progressSection.classList.remove('visible');
+    dropZone.style.display = '';
+    processBtn.disabled = false;
+    processBtn.textContent = '开始去除水印';
+    progressLog.innerHTML = '';
+  }
+
+  function log(msg, cls = '') {
+    const line = document.createElement('div');
+    line.className = cls;
+    line.textContent = '> ' + msg;
+    progressLog.appendChild(line);
+    progressLog.scrollTop = progressLog.scrollHeight;
+  }
+
+  function setProgress(pct, label) {
+    progressFill.style.width = pct + '%';
+    progressPct.textContent = Math.round(pct) + '%';
+    if (label) progressLabel.textContent = label;
+  }
+
+  processBtn.addEventListener('click', async () => {
+    if (!currentFile) return;
+    processBtn.disabled = true;
+    processBtn.textContent = '处理中...';
+    progressSection.classList.add('visible');
+    progressSection.classList.add('fade-in');
+    progressLog.innerHTML = '';
+    setProgress(0, '正在读取 PDF 文件...');
+
+    try {
+      const arrayBuffer = await currentFile.arrayBuffer();
+      log('文件读取完成: ' + formatBytes(arrayBuffer.byteLength));
+      setProgress(10, '正在解析 PDF 结构...');
+
+      await new Promise(r => setTimeout(r, 50));
+      const pdfDoc = await PDFDocument.load(arrayBuffer);
+      const pages = pdfDoc.getPages();
+      log('PDF 解析完成，共 ' + pages.length + ' 页', 'log-info');
+      setProgress(20, '正在分析图片资源...');
+
+      await new Promise(r => setTimeout(r, 50));
+
+      const threshold = parseInt(coverageThreshold.value) / 100;
+      const result = await removeWatermarks(pdfDoc, pages, threshold);
+
+      if (result.removedCount > 0) {
+        setProgress(90, '正在生成新 PDF...');
+        await new Promise(r => setTimeout(r, 50));
+
+        const outputBytes = await pdfDoc.save();
+        resultBlob = new Blob([outputBytes], { type: 'application/pdf' });
+
+        log('新 PDF 生成完成: ' + formatBytes(outputBytes.byteLength), 'log-success');
+        setProgress(100, '处理完成');
+        progressLabel.classList.remove('pulsing');
+
+        showResult(true, {
+          pages: pages.length,
+          watermarksRemoved: result.removedCount,
+          pagesAffected: result.pagesAffected,
+          originalSize: arrayBuffer.byteLength,
+          newSize: outputBytes.byteLength,
+          dimensions: result.dimensions,
+        });
+      } else {
+        setProgress(100, '分析完成');
+        progressLabel.classList.remove('pulsing');
+        log('未检测到水印图片', 'log-warn');
+        showResult(false, {});
+      }
+    } catch (err) {
+      console.error(err);
+      log('处理出错: ' + err.message, 'log-warn');
+      setProgress(100, '处理失败');
+      progressLabel.classList.remove('pulsing');
+      showResult(false, { error: err.message });
+    }
+  });
+
+  async function removeWatermarks(pdfDoc, pages, threshold) {
+    const pageCount = pages.length;
+    const minPages = Math.max(2, Math.ceil(pageCount * threshold));
+
+    // Phase 1: Scan all pages for image XObjects and their dimensions
+    const dimMap = new Map(); // "WxH" -> { refs: Set<refString>, pageIndices: Set<number> }
+    const pageImageInfo = []; // per-page info
+
+    for (let i = 0; i < pages.length; i++) {
+      const dict = pages[i].node;
+      const resources = dict.get(PDFName.of('Resources'));
+      if (!(resources instanceof PDFDict)) { pageImageInfo.push(null); continue; }
+
+      const xObjects = resources.get(PDFName.of('XObject'));
+      if (!(xObjects instanceof PDFDict)) { pageImageInfo.push(null); continue; }
+
+      const info = { xObjects, watermarkNames: [] };
+
+      for (const key of xObjects.keys()) {
+        const xObj = xObjects.get(key);
+        if (!(xObj instanceof PDFRef)) continue;
+        const resolved = pdfDoc.context.lookup(xObj);
+        if (!(resolved instanceof PDFStream)) continue;
+
+        const subtype = resolved.dict.get(PDFName.of('Subtype'));
+        if (!subtype || subtype.toString() !== '/Image') continue;
+
+        const w = resolved.dict.get(PDFName.of('Width'));
+        const h = resolved.dict.get(PDFName.of('Height'));
+        if (!w || !h) continue;
+
+        const dimKey = w.toString() + 'x' + h.toString();
+        if (!dimMap.has(dimKey)) {
+          dimMap.set(dimKey, { width: parseInt(w.toString()), height: parseInt(h.toString()), names: new Map(), pageIndices: new Set() });
+        }
+        const entry = dimMap.get(dimKey);
+        entry.pageIndices.add(i);
+        const nameStr = key.toString().replace('/', '');
+        if (!entry.names.has(i)) entry.names.set(i, []);
+        entry.names.get(i).push(nameStr);
+      }
+
+      pageImageInfo.push(info);
+
+      const pct = 20 + (i / pages.length) * 25;
+      setProgress(pct, `正在分析第 ${i + 1}/${pages.length} 页的图片...`);
+      if (i % 3 === 0) await new Promise(r => setTimeout(r, 10));
+    }
+
+    // Phase 2: Identify watermark candidates
+    log('图片尺寸统计:', 'log-info');
+    const watermarkDims = [];
+
+    for (const [dimKey, entry] of dimMap) {
+      const pageRatio = entry.pageIndices.size / pageCount;
+      const status = entry.pageIndices.size >= minPages ? ' [疑似水印]' : '';
+      log(`  ${dimKey} 出现在 ${entry.pageIndices.size}/${pageCount} 页 (${(pageRatio * 100).toFixed(0)}%)${status}`);
+      if (entry.pageIndices.size >= minPages) {
+        watermarkDims.push(entry);
+      }
+    }
+
+    if (watermarkDims.length === 0) {
+      return { removedCount: 0, pagesAffected: 0 };
+    }
+
+    log(`检测到 ${watermarkDims.length} 种疑似水印图片尺寸`, 'log-success');
+
+    // Phase 3: Remove watermarks from content streams
+    let totalRemoved = 0;
+    const affectedPages = new Set();
+    const dimStrings = [];
+
+    setProgress(50, '正在移除水印...');
+
+    for (let i = 0; i < pages.length; i++) {
+      const dict = pages[i].node;
+      const resources = dict.get(PDFName.of('Resources'));
+      if (!(resources instanceof PDFDict)) continue;
+      const xObjects = resources.get(PDFName.of('XObject'));
+      if (!(xObjects instanceof PDFDict)) continue;
+
+      const watermarkNamesOnPage = new Set();
+      for (const wmDim of watermarkDims) {
+        if (wmDim.names.has(i)) {
+          for (const n of wmDim.names.get(i)) {
+            watermarkNamesOnPage.add(n);
+          }
+        }
+      }
+
+      if (watermarkNamesOnPage.size === 0) continue;
+
+      const contents = dict.get(PDFName.of('Contents'));
+      let stream, contentsRef;
+
+      if (contents instanceof PDFRef) {
+        contentsRef = contents;
+        stream = pdfDoc.context.lookup(contents);
+      } else if (contents instanceof PDFArray && contents.size() > 0) {
+        contentsRef = contents.get(0);
+        stream = pdfDoc.context.lookup(contents.get(0));
+      }
+
+      if (!(stream instanceof PDFStream)) continue;
+
+      let text;
+      try {
+        const decoded = decodePDFRawStream(stream);
+        text = new TextDecoder('latin1').decode(decoded.decode());
+      } catch { continue; }
+
+      let pageRemoved = 0;
+      const originalLen = text.length;
+
+      for (const wmName of watermarkNamesOnPage) {
+        // Pattern: q ... gs ... cm ... /NAME Do ... Q (watermark block with transparency + transform)
+        const escapedName = wmName.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+        const regex = new RegExp(
+          'q\\s*\\n\\/\\w+\\s+gs\\s*\\n[\\d.\\-\\s]+cm\\s*\\n\\/' + escapedName + '\\s+Do\\s*\\nQ',
+          'g'
+        );
+        const before = text.length;
+        text = text.replace(regex, '');
+        const matchCount = (before - text.length) > 0 ? Math.max(1, Math.round((before - text.length) / 50)) : 0;
+
+        if (text.length < before) {
+          // Also try removing simple /NAME Do references without the full block
+          pageRemoved++;
+        } else {
+          // Fallback: try broader pattern matching
+          const regex2 = new RegExp(
+            'q[\\s\\S]*?\\/' + escapedName + '\\s+Do\\s*\\nQ',
+            'g'
+          );
+          const matches = text.match(regex2);
+          if (matches) {
+            for (const match of matches) {
+              // Only remove if it looks like a watermark block (has gs + cm transform)
+              if (/\/\w+\s+gs/.test(match) && /[\d.\-\s]+cm/.test(match)) {
+                text = text.replace(match, '');
+                pageRemoved++;
+              }
+            }
+          }
+        }
+      }
+
+      if (text.length < originalLen) {
+        const newStream = pdfDoc.context.flateStream(text);
+        if (contents instanceof PDFRef) {
+          pdfDoc.context.assign(contents, newStream);
+        } else if (contents instanceof PDFArray) {
+          pdfDoc.context.assign(contents.get(0), newStream);
+        }
+
+        // Clean up watermark XObject resources
+        for (const wmName of watermarkNamesOnPage) {
+          try { xObjects.delete(PDFName.of(wmName)); } catch {}
+        }
+
+        totalRemoved += pageRemoved;
+        affectedPages.add(i);
+        log(`第 ${i + 1} 页: 移除了 ${pageRemoved} 处水印`, 'log-success');
+      }
+
+      const pct = 50 + ((i + 1) / pages.length) * 35;
+      setProgress(pct, `正在处理第 ${i + 1}/${pages.length} 页...`);
+      if (i % 2 === 0) await new Promise(r => setTimeout(r, 10));
+    }
+
+    for (const wd of watermarkDims) {
+      dimStrings.push(wd.width + '×' + wd.height);
+    }
+
+    return {
+      removedCount: totalRemoved,
+      pagesAffected: affectedPages.size,
+      dimensions: dimStrings.join(', '),
+    };
+  }
+
+  function showResult(success, data) {
+    resultSection.className = 'result-section visible fade-in ' + (success ? 'success' : 'fail');
+
+    const checkSvg = '<svg width="28" height="28" viewBox="0 0 24 24" fill="none" stroke-width="2" stroke-linecap="round"><polyline points="20 6 9 17 4 12"/></svg>';
+    const xSvg = '<svg width="28" height="28" viewBox="0 0 24 24" fill="none" stroke-width="2" stroke-linecap="round"><circle cx="12" cy="12" r="10"/><line x1="15" y1="9" x2="9" y2="15"/><line x1="9" y1="9" x2="15" y2="15"/></svg>';
+    $('resultIcon').innerHTML = success ? checkSvg : xSvg;
+
+    if (success) {
+      $('resultTitle').textContent = '水印去除完成';
+      $('resultDesc').textContent = `成功从 ${data.pagesAffected} 个页面中检测并移除了图片水印（尺寸: ${data.dimensions}）`;
+
+      $('resultStats').innerHTML = `
+        <div class="stat-card"><div class="stat-val">${data.watermarksRemoved}</div><div class="stat-label">水印已移除</div></div>
+        <div class="stat-card"><div class="stat-val">${data.pagesAffected}/${data.pages}</div><div class="stat-label">受影响页面</div></div>
+        <div class="stat-card"><div class="stat-val">${formatBytes(data.originalSize)}</div><div class="stat-label">原始大小</div></div>
+        <div class="stat-card"><div class="stat-val">${formatBytes(data.newSize)}</div><div class="stat-label">处理后大小</div></div>
+      `;
+
+      const outputName = currentFile.name.replace(/\.pdf$/i, '_无水印.pdf');
+      $('resultActions').innerHTML = `
+        <button class="download-btn" id="downloadBtn">
+          <svg viewBox="0 0 24 24"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="7 10 12 15 17 10"/><line x1="12" y1="15" x2="12" y2="3"/></svg>
+          下载去水印 PDF
+        </button>
+        <br><button class="reset-btn" id="resetBtn">处理另一个文件</button>
+      `;
+
+      $('downloadBtn').addEventListener('click', () => {
+        const url = URL.createObjectURL(resultBlob);
+        const a = document.createElement('a');
+        a.href = url; a.download = outputName;
+        document.body.appendChild(a); a.click();
+        document.body.removeChild(a);
+        setTimeout(() => URL.revokeObjectURL(url), 5000);
+      });
+    } else {
+      $('resultTitle').textContent = data.error ? '处理失败' : '未检测到水印';
+      $('resultDesc').textContent = data.error
+        ? '处理过程中出现错误: ' + data.error
+        : '未在此 PDF 中检测到符合条件的重复图片水印。您可以尝试调低「页面覆盖率阈值」后重试。';
+      $('resultStats').innerHTML = '';
+      $('resultActions').innerHTML = '<button class="reset-btn" id="resetBtn">重新开始</button>';
+    }
+
+    $('resetBtn').addEventListener('click', resetAll);
+  }
+
+})();
+</script>
+</body>
+</html>
